@@ -31,7 +31,7 @@ enum ModelAction: String {
     }
 }
 
-private struct Change: Identifiable {
+struct Change: Identifiable {
     let action: ModelAction
     let id: String
 }
@@ -41,7 +41,7 @@ private struct ModelError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-private struct ModelService {
+struct ModelService {
     let server: Server
     let controlPath, statsPath: String
 

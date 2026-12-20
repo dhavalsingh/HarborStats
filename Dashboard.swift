@@ -4,7 +4,14 @@ import SwiftUI
 struct HarborStats: App {
     var body: some Scene {
         Window("HarborStats", id: "main") {
-            Dashboard()
+            if CommandLine.arguments.contains("--lab") {
+                InferenceLab()
+            } else {
+                Dashboard()
+            }
+        }.windowResizability(.contentSize)
+        Window("Inference Lab", id: "lab") {
+            InferenceLab()
         }.windowResizability(.contentSize)
     }
 }
@@ -31,6 +38,7 @@ struct Meter: View {
 }
 
 struct Dashboard: View {
+    @Environment(\.openWindow) var openWindow
     @State var launchers = Launchers.load()
     @State var draftPaths = Launchers()
     @State var selected = Launchers.load().initial
@@ -76,6 +84,9 @@ struct Dashboard: View {
                     }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                         .disabled(!server.valid).help("\(target.rawValue)  ⌘\(index+1)")
                 }
+                Button { openWindow(id: "lab") } label: {
+                    Label("Lab", systemImage: "flask")
+                }.help("Inference Lab  ⌘6").keyboardShortcut("6").disabled(!server.valid)
                 Spacer()
                 Button {
                     starting = true

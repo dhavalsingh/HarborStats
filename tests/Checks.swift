@@ -67,6 +67,30 @@ struct Checks {
         let process = sample.processes[0]
         assert(process.pid == 45 && process.name == "test ) worker")
         assert(process.cpu == 40 && process.ram == 8 * 4096)
-        print("SSH arguments and collector checks passed.")
+        let source = LabSource(file: "~/models/example.gguf", unit: "demo", archive: "~/demo.log")
+        let args = try source.arguments(id: "demo", control: "~/bin/models")
+        assert(args == ["demo", "~/bin/models", "demo", "~/demo.log"])
+        assert(!LabSource(unit: "a;id").valid)
+        assert(!LabSource(file: "/tmp/../secrets").valid)
+        assert(!LabSource(archive: "/tmp/log").valid)
+        let tensors = [Tensor(name: "shared", quant: "F32", shape: [4], bytes: 16, layer: nil),
+                       Tensor(name: "blk.1.ffn", quant: "F32", shape: [10], bytes: 40, layer: 1)]
+        let model = GGUF(architecture: "qwen3", layers: 2, kvHeads: 2, keyLength: 8, valueLength: 8,
+                         context: 256, tensors: tensors)
+        assert(model.perToken == 128)
+        assert(model.budget(context: 256, offload: 0)?.gpu == 0)
+        assert(model.budget(context: 256, offload: 1)?.gpu == 16424)
+        assert(model.budget(context: 256, offload: 2)?.host == 16)
+        assert(model.budget(context: 256, offload: 3) == nil)
+        func point(_ time: Int, _ gpu: String) throws -> LabPoint {
+            let json = """
+            {"timestamp":\(time),"state":"idle","backend":"CPU","gpu":\(gpu),"promptTps":7,"sampleEpoch":1}
+            """
+            return try JSONDecoder().decode(LabPoint.self, from: Data(json.utf8))
+        }
+        let history = try [point(1, "7"), point(4, "null"), point(7, "8"), point(30, "10")]
+        assert(LabDot.plot(history, metric: .gpu).map(\.series) == [0, 1, 2])
+        assert(LabDot.plot(history, metric: .prompt).count == 1)
+        print("SSH, collector and inference lab checks passed.")
     }
 }

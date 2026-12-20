@@ -36,10 +36,25 @@ With Pi and Model control configured, click **Start workspace**. HarborStats sta
 | ⌘3 | Codex | Set its remote executable in Settings. |
 | ⌘4 | Stats | Click CPU or Memory to sort. Per-process CPU counts 100% per core. |
 | ⌘5 | Models | Configure one of the helpers below. |
+| ⌘6 | Lab | Open the inference lab alongside Pi. Requires Model control. |
 
 Use paths like `~/bin/chat` without arguments. To keep sessions across reconnects, point each tab at a remote executable script that attaches to its own tmux session, e.g. `exec tmux new-session -A -s chat pi` inside a shell script.
 
 **Power** asks for confirmation before sleep or shutdown. The server must support systemd and may ask for authorization. Closing the app disconnects SSH without powering off the server.
+
+## Inference Lab
+
+![Inference Lab with a synthetic GPU history](lab.png)
+
+Click **Lab** and select the model Pi uses. Capture **Before**, ask Pi a question, then capture **After** when the timing changes. **Compare** shows the differences. The lab samples while open, keeps up to 180 readings in memory and resets them when you switch models. It only uses the helper’s `list` command.
+
+Under **Sources**, add any of these per model on your Mac.
+
+- **GGUF file** reads tensor names, dimensions and encodings from the remote file directory. **Tensors** groups them by layer. Byte counts use [GGML block sizes](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/constants.py) and exclude padding.
+- **User service** takes the systemd name without `.service`. For llama-server this enables per-process AMD memory readings and the last completed slot count when recorded in the journal.
+- **Startup report** takes a verbose llama.cpp startup log for that service and model, up to 512 KiB. Buffer totals are historical and require a matching context length.
+
+**Memory** separates counters, estimates and historical allocations. Live KV occupancy and neuron activations are unavailable. **What if** estimates weight and FP16 cache placement locally for supported attention layouts. Neither slider changes the server.
 
 ## Optional model helpers
 

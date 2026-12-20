@@ -67,11 +67,18 @@ struct Server: Equatable {
     }
 
     func sample() async throws -> Sample {
+        try await probe("probe", arguments: [], as: Sample.self)
+    }
+
+    func probe<T: Decodable>(_ script: String, arguments params: [String], as type: T.Type) async throws -> T {
+        guard valid, params.allSatisfy({ Server.validPath($0) || ModelInfo.validID($0) }) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
         let task = Process(), output = Pipe()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         task.arguments = ["-T", "-oBatchMode=yes", "-oConnectTimeout=5", "-oServerAliveInterval=5",
-                          "-oServerAliveCountMax=1"] + arguments + ["python3 -"]
-        guard let url = Bundle.main.url(forResource: "probe", withExtension: "py")
+                          "-oServerAliveCountMax=1"] + arguments + ["python3 -"] + params
+        guard let url = Bundle.main.url(forResource: script, withExtension: "py")
         else { throw CocoaError(.fileNoSuchFile) }
         task.standardInput = try FileHandle(forReadingFrom: url)
         task.standardOutput = output
@@ -81,7 +88,7 @@ struct Server: Equatable {
             if task.isRunning { task.terminate() }
         }
         var data = Data()
-        while data.count < 262144 {
+        while data.count < 2097152 {
             let part = output.fileHandleForReading.readData(ofLength: 16384)
             if part.isEmpty { break }
             data.append(part)
@@ -89,7 +96,7 @@ struct Server: Equatable {
         output.fileHandleForReading.closeFile()
         task.waitUntilExit()
         guard task.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
-        return try JSONDecoder().decode(Sample.self, from: data)
+        return try JSONDecoder().decode(T.self, from: data)
     }
 }
 
