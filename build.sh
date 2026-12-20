@@ -5,5 +5,7 @@ app=.build/HarborStats.app
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp App.icns probe.py "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/"
-MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -parse-as-library Monitor.swift Dashboard.swift -o "$app/Contents/MacOS/HarborStats"
+xcrun swift build -j 4 -c release --product HarborStats
+cp .build/release/HarborStats "$app/Contents/MacOS/"
+install -m 644 .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SwiftTerm-LICENSE"
 codesign --force --sign - "$app"

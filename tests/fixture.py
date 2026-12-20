@@ -46,3 +46,27 @@ rows = [dict(pid=i, cpu=100-i, ram=i) for i in range(100)]
 leaders = probe.leaders(rows)
 assert [r["pid"] for r in leaders[:50]] == list(range(50))
 assert max(r["ram"] for r in leaders) == 99
+
+cards = [probe.Path("/sys/class/drm/card0"), probe.Path("/sys/class/drm/card1")]
+probe.Path.glob = lambda *_: cards
+probe.Path.resolve = lambda path: probe.Path("i915" if cards[0] in path.parents else "amdgpu")
+
+
+def gpu_read(path):
+    if path == cards[1] / "device/power/runtime_status":
+        if state is None:
+            raise PermissionError
+        return state
+    assert cards[0] in path.parents, "Polled an inactive GPU"
+    if path.name == "runtime_status":
+        return "active"
+    if path.name == "gt_act_freq_mhz":
+        return "300"
+    raise FileNotFoundError
+
+
+probe.Path.read_text = gpu_read
+for state in ("suspended", "suspending", None):
+    label, busy = probe.graphics()
+    assert busy is None and label.startswith("Intel 300 MHz · AMD")
+    assert label.endswith("asleep") == (state == "suspended")

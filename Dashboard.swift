@@ -9,12 +9,6 @@ struct HarborStats: App {
     }
 }
 
-func percent(_ n: Double) -> String { String(format: "%.1f%%", n) }
-func size(_ n: Double) -> String {
-    n >= 1073741824 ? String(format: "%.1f GiB", n / 1073741824)
-                    : String(format: "%.0f MiB", n / 1048576)
-}
-
 struct Meter: View {
     let title, icon: String
     let value: Double?
@@ -30,13 +24,21 @@ struct Meter: View {
                     Capsule().fill(tint).frame(width: rect.size.width * min(1, max(0, (value ?? 0)/100)))
                 }
             }.frame(height: 5)
-            Text(detail).font(.callout).foregroundStyle(.primary.opacity(0.72)).lineLimit(1).minimumScaleFactor(0.75)
+            Text(detail).font(.callout).foregroundStyle(.primary.opacity(0.72)).lineLimit(1).minimumScaleFactor(0.7).help(detail)
         }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
 struct Dashboard: View {
+    @State var launchers = Launchers.load()
+    @State var draftPaths = Launchers()
+    @State var selected = Launchers.load().initial
+    @State var starting = false
+    @State var startError: String?
+    @State var resumePi = UUID()
+    @State var opened: Set<Destination> = []
+    @State var connection = UUID()
     @State var server = Server.load()
     @State var draft = Server()
     @State var sample: Sample?
@@ -50,7 +52,7 @@ struct Dashboard: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            HStack(spacing: 12) {
+            HStack(spacing: 5) {
                 Image(systemName: "waveform.path.ecg").font(.title).foregroundStyle(.white)
                     .frame(width: 46, height: 46).background(.teal.gradient, in: RoundedRectangle(cornerRadius: 13))
                 VStack(alignment: .leading, spacing: 4) {
@@ -62,14 +64,91 @@ struct Dashboard: View {
                     }.foregroundStyle(.primary.opacity(0.72))
                 }
                 Spacer()
+                ForEach(Array(Destination.allCases.enumerated()), id: \.element) { index, target in
+                    Button {
+                        selected = target
+                        opened.insert(target)
+                    } label: {
+                        Label(target.rawValue, systemImage: target.icon)
+                            .padding(.horizontal, 9).padding(.vertical, 7)
+                            .background(selected == target ? Color.accentColor.opacity(0.18) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                        .disabled(!server.valid).help("\(target.rawValue)  ⌘\(index+1)")
+                }
+                Spacer()
+                Button {
+                    starting = true
+                    Task {
+                        defer { starting = false }
+                        do {
+                            try await Workspace.start(server: server, launchers: launchers)
+                            opened.insert(.pi)
+                            selected = .pi
+                            resumePi = UUID()
+                            refresh = UUID()
+                        } catch { startError = error.localizedDescription }
+                    }
+                } label: {
+                    Label(starting ? "Starting…" : "Start workspace", systemImage: "play.fill")
+                }
+                .disabled(starting || !server.valid)
+                .help("Start the default model if stopped, then open Pi")
+                .alert("Couldn’t start workspace", isPresented: Binding(
+                    get: { startError != nil }, set: { if !$0 { startError = nil } }
+                )) { Button("OK") {} } message: { Text(startError ?? "") }
                 Button {
                     Task { do { try await server.terminal() } catch { terminalError = true } }
-                } label: { Label("Terminal", systemImage: "terminal") }.disabled(!server.valid)
+                } label: { Image(systemName: "arrow.up.forward.app") }.disabled(!server.valid).help("Open SSH in Apple Terminal")
                 Button { refresh = UUID() } label: { Image(systemName: "arrow.clockwise") }
                     .help("Refresh").keyboardShortcut("r").disabled(!server.valid)
-                Button { draft = server; editing = true } label: { Image(systemName: "gearshape") }
-                    .help("Server settings").keyboardShortcut(",")
+                Button { edit() } label: { Image(systemName: "gearshape") }
+                    .help("Server settings").keyboardShortcut(",").disabled(starting)
+                PowerControl(server: server).disabled(!server.valid || starting)
             }
+            ZStack {
+                if server.valid {
+                    ForEach([Destination.pi, .terminal, .codex].filter { opened.contains($0) }) { target in
+                        let path = launchers.paths[target] ?? ""
+                        if Server.validPath(path) || (target == .terminal && path.isEmpty) {
+                            SessionPane(arguments: server.interactive(path), selected: selected == target,
+                                        resume: target == .pi ? resumePi : nil)
+                                .id(path)
+                                .opacity(selected == target ? 1 : 0)
+                                .allowsHitTesting(selected == target)
+                                .accessibilityHidden(selected != target)
+                        } else if target == selected {
+                            VStack(spacing: 14) {
+                                Text("Add a remote launcher for \(target.rawValue)").font(.headline)
+                                Button("Server settings") { edit() }
+                            }
+                        }
+                    }
+                }
+                if !server.valid || selected == .stats { stats }
+                if server.valid && selected == .models {
+                    ModelsPanel(server: server, controlPath: launchers.control, statsPath: launchers.stats)
+                        .id([launchers.control, launchers.stats])
+                }
+            }.id(connection).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.monospacedDigit().padding(24).frame(minWidth: 1080, idealWidth: 1120, minHeight: 606, idealHeight: 680)
+        .onAppear { opened.insert(selected) }
+        .sheet(isPresented: $editing) { settings }
+        .alert("Couldn’t open Terminal", isPresented: $terminalError) { Button("OK") {} }
+        .onChange(of: selected) { _, target in
+            if target == .stats { refresh = UUID() }
+        }
+        .task(id: refresh) { await monitor() }
+    }
+
+    func edit() {
+        draft = server
+        draftPaths = launchers
+        editing = true
+    }
+
+    var stats: some View {
+        VStack(spacing: 18) {
             if failed {
                 Text("Couldn’t refresh. Check the host, SSH key and Python 3. Retrying automatically.")
                     .foregroundStyle(.orange)
@@ -80,29 +159,28 @@ struct Dashboard: View {
             } else if !server.valid {
                 Spacer()
                 Text("Monitor a Linux server over SSH").font(.title2.bold())
-                Button("Add server") { draft = server; editing = true }.buttonStyle(.borderedProminent)
+                Button("Add server") { edit() }.buttonStyle(.borderedProminent)
                 Spacer()
             } else {
                 Spacer()
                 if !failed { ProgressView() }
                 Spacer()
             }
-        }.monospacedDigit().padding(24).frame(width: 760, height: 606)
-        .sheet(isPresented: $editing) { settings }
-        .alert("Couldn’t open Terminal", isPresented: $terminalError) { Button("OK") {} }
-        .task(id: refresh) {
-            while !Task.isCancelled && server.valid {
-                do {
-                    let next = try await server.sample()
-                    guard !Task.isCancelled else { return }
-                    sample = next
-                    updated = Date()
-                    failed = false
-                } catch {
-                    if !Task.isCancelled { failed = true }
-                }
-                try? await Task.sleep(for: .seconds(phase == .active ? 10 : 60))
+        }
+    }
+
+    @MainActor func monitor() async {
+        while !Task.isCancelled && server.valid {
+            do {
+                let next = try await server.sample()
+                guard !Task.isCancelled else { return }
+                sample = next
+                updated = Date()
+                failed = false
+            } catch {
+                if !Task.isCancelled { failed = true }
             }
+            try? await Task.sleep(for: .seconds(phase == .active && selected == .stats ? 15 : 90))
         }
     }
 
@@ -165,10 +243,27 @@ struct Dashboard: View {
                 TextField("Port", text: $draft.port)
                 TextField("Address override", text: $draft.address, prompt: Text("Optional IPv4 address"))
             }
+            Text("Remote launchers").font(.headline)
+            Text("Use an absolute path or ~/ path without spaces or arguments. Leave Terminal blank for a login shell. Changing servers disconnects all tabs.").fixedSize(horizontal: false, vertical: true)
+            Form {
+                ForEach([Destination.pi, .terminal, .codex]) { target in
+                    TextField(target.rawValue, text: Binding(get: { draftPaths.paths[target] ?? "" }, set: { draftPaths.paths[target] = $0 }))
+                }
+                TextField("Model control", text: $draftPaths.control)
+                TextField("Model stats", text: $draftPaths.stats)
+            }
+            if !draftPaths.valid { Text("Enter a path to one executable per field.").foregroundStyle(.orange) }
             HStack {
                 Spacer()
                 Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
                 Button("Connect") {
+                    launchers = draftPaths
+                    launchers.save()
+                    if server != draft {
+                        selected = launchers.initial
+                        opened = [selected]
+                        connection = UUID()
+                    }
                     server = draft
                     server.save()
                     sample = nil
@@ -176,7 +271,7 @@ struct Dashboard: View {
                     failed = false
                     refresh = UUID()
                     editing = false
-                }.disabled(!draft.valid).keyboardShortcut(.defaultAction)
+                }.disabled(!draft.valid || !draftPaths.valid).keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width: 410)
     }

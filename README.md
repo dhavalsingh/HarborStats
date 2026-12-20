@@ -1,28 +1,62 @@
 # HarborStats
 
-A native Mac app for checking a Linux server over SSH.
+Monitor a Linux server and use Pi, a shell and Codex in separate SSH tabs on your Mac.
 
-![HarborStats showing synthetic server metrics and processes](preview.png)
+![Stats with example processes and resource usage](preview.png)
 
-Check uptime, CPU, memory and root disk usage. Click **CPU** or **Memory** to see the top 50 processes by that measure. Process CPU uses 100% per core. The GPU panel shows utilization when the driver exposes it, or clock speed on supported Intel hardware. A dash means utilization is unavailable.
+## Setup
 
-## Run it
+1. On a Mac running macOS 14 or later with Swift 6.2, build and open the app.
 
-You need macOS 14 or later, recent Xcode Command Line Tools, and a Linux host with Python 3.8 or later and key-based SSH access over IPv4.
+   ```sh
+   git clone https://github.com/dhavalsingh/HarborStats.git
+   cd HarborStats
+   ./build.sh
+   open .build/HarborStats.app
+   ```
 
-```sh
-git clone https://github.com/dhavalsingh/HarborStats.git
-cd HarborStats
-./build.sh
-open .build/HarborStats.app
+2. Connect to your IPv4 host in Terminal, verify its SSH host key, then check key access and Python 3.8+ with your own details.
+
+   ```sh
+   ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version
+   ```
+
+3. Click **Add server**, enter the host, user and port, then **Connect**. Leave the address override blank unless you need a specific IP for a known host.
+
+## After a restart
+
+With Pi and Model control configured, click **Start workspace**. HarborStats starts the default model if stopped and opens Pi. Running services stay up. For persistent conversations, use a Pi launcher that attaches to an existing session or creates one with the configured default.
+
+## Shortcuts
+
+| Key | Tab | Setup |
+|---|---|---|
+| ⌘1 | Pi | Set its remote executable in Settings (⌘,). Pi opens by default when configured. |
+| ⌘2 | Terminal | Leave the launcher blank for a shell. The arrow button opens Apple Terminal. |
+| ⌘3 | Codex | Set its remote executable in Settings. |
+| ⌘4 | Stats | Click CPU or Memory to sort. Per-process CPU counts 100% per core. |
+| ⌘5 | Models | Configure one of the helpers below. |
+
+Use paths like `~/bin/chat` without arguments. To keep sessions across reconnects, point each tab at a remote executable script that attaches to its own tmux session, e.g. `exec tmux new-session -A -s chat pi` inside a shell script.
+
+**Power** asks for confirmation before sleep or shutdown. The server must support systemd and may ask for authorization. Closing the app disconnects SSH without powering off the server.
+
+## Optional model helpers
+
+![Models with synthetic throughput and memory readings](models.png)
+
+**Model stats** runs a remote executable with no arguments. It should print one JSON object. Use `null` for missing numbers. Speeds are tokens per second, time is Unix seconds and memory is in bytes.
+
+```json
+{"model":"Atlas 3B","backend":"CPU","state":"idle","context":8192,
+ "rssBytes":1500000000,"vramBytes":null,"promptTps":48,"generationTps":12,
+ "sampleEpoch":1767340800,"generatedTokens":98,"promptTokens":320}
 ```
 
-Connect in Terminal first and verify the server’s SSH host key. Check that `ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version` works with your own port, username and host. Choose **Add server** and enter those details. Leave the address override blank unless you need to connect to a specific IP while verifying the original host key.
-
-The app waits 10 seconds between samples while active and a minute in the background. **⌘R** refreshes immediately. **Terminal** opens a separate interactive SSH session in Apple Terminal.
+**Model control** takes precedence. Its `list` command returns an array of those objects, each with the extra fields `"id":"atlas", "enabled":true, "installed":true, "default":false`. Accept `start`, `stop`, `restart`, `enable`, `disable` or `default` followed by a model ID. Return the updated array on success or exit nonzero on failure. Disabling also stops the model. Default applies to future Pi launches.
 
 ## Privacy
 
-HarborStats saves connection settings in macOS preferences and uses the system SSH client. Each refresh streams [a read-only script](probe.py) to Python over SSH. It reads process names and counters without collecting command-line arguments. No remote installation, analytics or metrics history. The screenshot uses synthetic data.
+Settings stay in macOS preferences. The [monitor](probe.py) runs over SSH without a server install. It skips inactive GPUs, reads process names without arguments and keeps no history. The GPU percentage belongs to the first device listed. The screenshots use synthetic data.
 
-Run `./tests/run.sh` with local Python 3 to check the collector, Swift decoding and SSH options without connecting to a server.
+Run `./tests/run.sh` with local Python 3. Embedded terminals use [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Its license ships in the app.

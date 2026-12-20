@@ -35,22 +35,33 @@ def read_number(path):
 
 
 def graphics():
+    labels = []
+    utilization = None
     for card in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
         if not card.name[4:].isdigit():
             continue
         device = card / "device"
         driver = (device / "driver").resolve().name
         label = {"i915": "Intel", "xe": "Intel", "amdgpu": "AMD",
-                 "nouveau": "NVIDIA", "nvidia": "NVIDIA"}.get(driver, driver)
+                 "radeon": "AMD", "nouveau": "NVIDIA", "nvidia": "NVIDIA",
+                 "driver": "GPU"}.get(driver, driver)
+        # A telemetry read can wake a discrete GPU. Skip unknown states too.
+        try:
+            state = (device / "power/runtime_status").read_text().strip()
+        except OSError:
+            state = "unknown"
+        if state != "active":
+            labels.append(label + " asleep" if state == "suspended" else label)
+            continue
         busy = read_number(device / "gpu_busy_percent")
-        if busy is not None and 0 <= busy <= 100:
-            return label, busy
-        # Clock frequency is useful on older Intel GPUs, but isn't utilization.
-        clock = read_number(card / "gt_act_freq_mhz")
-        if clock is not None:
-            return f"{label} · {clock} MHz", None
-        return label if label != "driver" else "GPU", None
-    return "GPU", None
+        if busy is not None and 0 <= busy <= 100 and utilization is None:
+            utilization = busy
+            labels.insert(0, label)
+            continue
+        # Frequency is useful on older Intel GPUs, but isn't utilization.
+        clock = read_number(card / "gt_act_freq_mhz") if driver == "i915" else None
+        labels.append(f"{label} {clock} MHz" if clock is not None else label)
+    return " · ".join(labels) or "GPU", utilization
 
 
 def leaders(rows):
