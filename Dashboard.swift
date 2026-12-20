@@ -4,11 +4,16 @@ import SwiftUI
 struct HarborStats: App {
     var body: some Scene {
         Window("HarborStats", id: "main") {
-            if CommandLine.arguments.contains("--lab") {
+            if CommandLine.arguments.contains("--logs") {
+                LogStorage()
+            } else if CommandLine.arguments.contains("--lab") {
                 InferenceLab()
             } else {
                 Dashboard()
             }
+        }.windowResizability(.contentSize)
+        Window("Log storage", id: "logs") {
+            LogStorage()
         }.windowResizability(.contentSize)
         Window("Inference Lab", id: "lab") {
             InferenceLab()
@@ -87,6 +92,9 @@ struct Dashboard: View {
                 Button { openWindow(id: "lab") } label: {
                     Label("Lab", systemImage: "flask")
                 }.help("Inference Lab  ⌘6").keyboardShortcut("6").disabled(!server.valid)
+                Button { openWindow(id: "logs") } label: {
+                    Label("Log storage", systemImage: "externaldrive").labelStyle(.iconOnly)
+                }.help("Log storage  ⌘7").keyboardShortcut("7").disabled(!server.valid)
                 Spacer()
                 Button {
                     starting = true

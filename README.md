@@ -37,10 +37,17 @@ With Pi and Model control configured, click **Start workspace**. HarborStats sta
 | ⌘4 | Stats | Click CPU or Memory to sort. Per-process CPU counts 100% per core. |
 | ⌘5 | Models | Configure one of the helpers below. |
 | ⌘6 | Lab | Open the inference lab alongside Pi. Requires Model control. |
+| ⌘7 | Log storage | Check disk usage for API traces and Pi sessions. |
 
 Use paths like `~/bin/chat` without arguments. To keep sessions across reconnects, point each tab at a remote executable script that attaches to its own tmux session, e.g. `exec tmux new-session -A -s chat pi` inside a shell script.
 
 **Power** asks for confirmation before sleep or shutdown. The server must support systemd and may ask for authorization. Closing the app disconnects SSH without powering off the server.
+
+## Log storage
+
+Open **Log storage** from the Lab or press **⌘7**. The window refreshes every 30 seconds while active. Press **⌘R** to refresh immediately.
+
+The optional Linux storage probe checks `~/.local/share/pi-local/traces/` for JSON requests and `~/.local/opt/pi-local/agent/sessions/` for JSONL sessions. It reports allocated blocks for both folders, file sizes and counts, last writes, available space and the recorder’s `paused` marker. Daily and weekly trace totals use file modification dates in UTC. The probe reads metadata only. It neither installs a recorder nor transfers file names or conversation content.
 
 ## Inference Lab
 

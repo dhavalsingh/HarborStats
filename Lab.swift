@@ -6,6 +6,7 @@ enum LabTab: String, CaseIterable {
 }
 
 struct InferenceLab: View {
+    @Environment(\.openWindow) var openWindow
     @State var models: [ModelInfo] = []
     @State var selection = ""
     @State var error: String?
@@ -26,6 +27,8 @@ struct InferenceLab: View {
                         }
                     }.frame(width: 300)
                 }
+                Button("Log storage", systemImage: "externaldrive") { openWindow(id: "logs") }
+                    .keyboardShortcut("7")
                 Button { reload = UUID() } label: { Image(systemName: "arrow.clockwise") }
                     .help("Reload models and reset this experiment")
             }
