@@ -1,27 +1,90 @@
 # HarborStats
 
-Monitor a Linux server and use Pi, a shell and Codex in separate SSH tabs on your Mac.
+A native Mac app for running local model experiments and monitoring a Linux server over SSH.
 
-![Stats with example processes and resource usage](preview.png)
+## Why I built it
+
+I had an old Dell laptop lying around and wanted to see what local models I could run on it. I also wanted to leave the lid closed and do everything from my Mac. So I built HarborStats for myself.
+
+Now I can ask Pi a question, watch what happens to GPU and memory usage as it answers, and check how much disk space the logs are taking up, all from the same app.
+
+![Inference Lab showing GPU activity over time, memory use, and separate prompt and decode speeds](lab.png)
+
+[Setup](#setup) · [Inference Lab](#inference-lab) · [Log storage](#log-storage) · [Server and model controls](#server-and-model-controls) · [Shortcuts](#shortcuts)
 
 ## Setup
 
-1. On a Mac running macOS 14 or later with Swift 6.2, build and open the app.
+You need macOS 14 or later, Swift 6.2, and a Linux machine with Python 3.8+ and key-based SSH access over IPv4. The server monitor and shell work without an inference setup.
 
-   ```sh
-   git clone https://github.com/dhavalsingh/HarborStats.git
-   cd HarborStats
-   ./build.sh
-   open .build/HarborStats.app
-   ```
+```sh
+git clone https://github.com/dhavalsingh/HarborStats.git
+cd HarborStats
+./build.sh
+open .build/HarborStats.app
+```
 
-2. Connect to your IPv4 host in Terminal, verify its SSH host key, then check key access and Python 3.8+ with your own details.
+Connect once in Terminal and verify the host key. To check passwordless access, substitute your own user, host and port below.
 
-   ```sh
-   ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version
-   ```
+```sh
+ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version
+```
 
-3. Click **Add server**, enter the host, user and port, then **Connect**. Leave the address override blank unless you need a specific IP for a known host.
+Click **Add server**, enter the same details and click **Connect**. Leave **Address override** blank unless you need a specific IP for a known host. Add [remote launchers](#shortcuts) and [model helpers](#optional-model-helpers) in Settings (⌘,).
+
+## Inference Lab
+
+Open **Lab** (⌘6) alongside Pi. Select the model Pi is using, click **Before**, then ask Pi a question. When **Last timing** updates, click **After** to compare the two samples.
+
+- **Live** charts GPU activity, VRAM and RAM. **Prompt** measures how quickly the model reads input. **Decode** measures how quickly it generates new tokens.
+- **Memory** separates measured usage from estimates for weights and the key/value cache. A startup report can show historical buffer allocations. The last completed request’s token count gives an estimate of cache use. Live occupancy is unavailable.
+- **Tensors** lets you pick a layer or search by name to see each tensor’s shape, quantization and estimated size.
+- **What if** estimates how context length and GPU offload affect memory use. Move the sliders freely. The simulation runs on your Mac and leaves the server settings alone.
+
+![Tensor browser showing an attention query tensor, its dimensions and its quantization](.github/screenshots/tensors.png)
+
+<details>
+<summary>See the memory breakdown and offload simulator</summary>
+
+![Memory view separating measured usage, GGUF estimates and historical startup data](.github/screenshots/memory.png)
+
+![What if simulator estimating the split between host and GPU memory](.github/screenshots/simulator.png)
+
+</details>
+
+### Lab data sources
+
+The lab uses the [Model control helper](#optional-model-helpers) in read-only mode. It keeps up to 180 samples in memory and clears them when you switch models. Under **Sources**, you can add three optional inputs per model.
+
+| Input | What it adds |
+|---|---|
+| GGUF file | A remote model path for the tensor browser and simulator. Sizes use [GGML block sizes](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/constants.py) and exclude padding. |
+| User service | The systemd unit name without `.service`. For llama-server, this enables per-process AMD GPU memory readings and the last completed slot count when logged. |
+| Startup report | A verbose llama.cpp log for that model, up to 512 KiB. The context length must match for historical allocations to appear. |
+
+## Log storage
+
+Press **⌘7** or click **Log storage** in the lab. See how much space API traces and Pi sessions use, when each last wrote a file, whether recording is paused and how much disk space remains.
+
+![Log storage showing disk use by API traces and Pi sessions, free space and weekly trace totals](.github/screenshots/log-storage.png)
+
+The [storage probe](storage.py) checks two folders on the Linux host. It only reads file metadata. File names, requests and conversations stay on the server.
+
+| Folder | What HarborStats counts |
+|---|---|
+| `~/.local/share/pi-local/traces/` | JSON request files, trace volume today and over the last seven UTC days, and a `paused` marker |
+| `~/.local/opt/pi-local/agent/sessions/` | JSONL session files and their sizes |
+
+Disk usage includes folder overhead. Daily totals use file modification times. The window refreshes every 30 seconds while active, or immediately with **⌘R**. HarborStats doesn’t install a recorder.
+
+## Server and model controls
+
+**Stats** shows uptime, CPU, RAM, disk, GPU and the top 50 processes. Click **CPU** or **Memory** to sort. One fully occupied core counts as 100% for a process.
+
+![Server stats with resource usage, uptime and a sortable process list](preview.png)
+
+**Models** shows each model’s backend, state, context size, memory and throughput. With Model control configured, use **Manage** to start, stop, restart, enable or disable a model, or choose the default for future Pi launches.
+
+![Models with example throughput and memory readings](models.png)
 
 ## After a restart
 
@@ -43,29 +106,9 @@ Use paths like `~/bin/chat` without arguments. To keep sessions across reconnect
 
 **Power** asks for confirmation before sleep or shutdown. The server must support systemd and may ask for authorization. Closing the app disconnects SSH without powering off the server.
 
-## Log storage
-
-Open **Log storage** from the Lab or press **⌘7**. The window refreshes every 30 seconds while active. Press **⌘R** to refresh immediately.
-
-The optional Linux storage probe checks `~/.local/share/pi-local/traces/` for JSON requests and `~/.local/opt/pi-local/agent/sessions/` for JSONL sessions. It reports allocated blocks for both folders, file sizes and counts, last writes, available space and the recorder’s `paused` marker. Daily and weekly trace totals use file modification dates in UTC. The probe reads metadata only. It neither installs a recorder nor transfers file names or conversation content.
-
-## Inference Lab
-
-![Inference Lab with a synthetic GPU history](lab.png)
-
-Click **Lab** and select the model Pi uses. Capture **Before**, ask Pi a question, then capture **After** when the timing changes. **Compare** shows the differences. The lab samples while open, keeps up to 180 readings in memory and resets them when you switch models. It only uses the helper’s `list` command.
-
-Under **Sources**, add any of these per model on your Mac.
-
-- **GGUF file** reads tensor names, dimensions and encodings from the remote file directory. **Tensors** groups them by layer. Byte counts use [GGML block sizes](https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/constants.py) and exclude padding.
-- **User service** takes the systemd name without `.service`. For llama-server this enables per-process AMD memory readings and the last completed slot count when recorded in the journal.
-- **Startup report** takes a verbose llama.cpp startup log for that service and model, up to 512 KiB. Buffer totals are historical and require a matching context length.
-
-**Memory** separates counters, estimates and historical allocations. Live KV occupancy and neuron activations are unavailable. **What if** estimates weight and FP16 cache placement locally for supported attention layouts. Neither slider changes the server.
-
 ## Optional model helpers
 
-![Models with synthetic throughput and memory readings](models.png)
+The app calls executables you provide on the Linux host. Use **Model stats** for a single read-only model or **Model control** for multiple models and Inference Lab.
 
 **Model stats** runs a remote executable with no arguments. It should print one JSON object. Use `null` for missing numbers. Speeds are tokens per second, time is Unix seconds and memory is in bytes.
 
@@ -79,6 +122,6 @@ Under **Sources**, add any of these per model on your Mac.
 
 ## Privacy
 
-Settings stay in macOS preferences. The [monitor](probe.py) runs over SSH without a server install. It skips inactive GPUs, reads process names without arguments and keeps no history. The GPU percentage belongs to the first device listed. The screenshots use synthetic data.
+Settings stay in macOS preferences. The [monitor](probe.py) runs over SSH without a server install. It skips inactive GPUs and reads process names without command-line arguments. The GPU percentage belongs to the first device listed. The screenshots use synthetic data.
 
 Run `./tests/run.sh` with local Python 3. Embedded terminals use [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Its license ships in the app.
