@@ -2,18 +2,11 @@
 # Build only from the tracked sources and an explicit resource list.
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p .build
-work=$(mktemp -d "$PWD/.build/release.XXXXXXXX")
-stage="$work/image"
-app="$stage/HarborStats.app"
-bin="$app/Contents/MacOS/HarborStats"
-dmg="$work/HarborStats.dmg"
-trap 'rm -rf "$work"' EXIT
-
 if [[ -n ${SIGN_IDENTITY:-} || -n ${NOTARY_PROFILE:-} ]]; then
-    : "${SIGN_IDENTITY:?Missing Developer ID Application identity}"
-    : "${NOTARY_PROFILE:?Missing notarytool profile}"
-    [[ "$SIGN_IDENTITY" != "-" ]]
+    if [[ -z ${SIGN_IDENTITY:-} || ${SIGN_IDENTITY:-} == "-" || -z ${NOTARY_PROFILE:-} ]]; then
+        echo "Developer ID and notarization must both be configured." >&2
+        exit 1
+    fi
     sign=(--sign "$SIGN_IDENTITY" --timestamp)
 elif [[ ${ALLOW_ADHOC:-} == 1 ]]; then
     sign=(--sign -)
@@ -21,6 +14,14 @@ else
     echo "Set SIGN_IDENTITY and NOTARY_PROFILE, or explicitly opt into a non-notarized build with ALLOW_ADHOC=1." >&2
     exit 1
 fi
+
+mkdir -p .build
+work=$(mktemp -d "$PWD/.build/release.XXXXXXXX")
+stage="$work/image"
+app="$stage/HarborStats.app"
+bin="$app/Contents/MacOS/HarborStats"
+dmg="$work/HarborStats.dmg"
+trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$app/Contents/"{MacOS,Resources}
 for arch in arm64 x86_64; do
