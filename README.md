@@ -2,6 +2,12 @@
 
 A native Mac app for running local model experiments and monitoring a Linux server over SSH.
 
+[![Download for Mac](.github/download-mac.svg)](https://github.com/dhavalsingh/HarborStats/releases/latest/download/HarborStats.dmg)
+
+**macOS 14+ · Apple silicon and Intel** · [Release notes](https://github.com/dhavalsingh/HarborStats/releases/latest) · [SHA-256 checksum](https://github.com/dhavalsingh/HarborStats/releases/latest/download/HarborStats.dmg.sha256)
+
+> **First launch** · HarborStats v1.4 is ad hoc signed and hasn’t been notarized by Apple. If macOS can’t verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only if you trust the download, go to **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. Stop if macOS reports malware or a damaged app.
+
 ## Why I built it
 
 I had an old Dell laptop lying around and wanted to see what local models I could run on it. I also wanted to leave the lid closed and do everything from my Mac. So I built HarborStats for myself.
@@ -14,7 +20,19 @@ Now I can ask Pi a question, watch what happens to GPU and memory usage as it an
 
 ## Setup
 
-You need macOS 14 or later, Swift 6.2, and a Linux machine with Python 3.8+ and key-based SSH access over IPv4. The server monitor and shell work without an inference setup.
+1. [Download HarborStats.dmg](https://github.com/dhavalsingh/HarborStats/releases/latest/download/HarborStats.dmg), open it and drag **HarborStats** into **Applications**. Eject the disk image.
+2. On your Mac, connect once in Terminal and verify the Linux server’s SSH host key. HarborStats needs IPv4, key-based SSH access and Python 3.8+ on the server. Check access with your own user, host and port.
+
+   ```sh
+   ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version
+   ```
+
+3. Open HarborStats from Applications. Click **Add server**, enter the same details and click **Connect**. Leave **Address override** blank unless you need a specific IP for a known host.
+
+The download contains no saved connections, keys or model settings. The server monitor and shell work without an inference setup. Add [remote launchers](#shortcuts) and [model helpers](#optional-model-helpers) in Settings (⌘,).
+
+<details>
+<summary>Build from source with Swift 6.2</summary>
 
 ```sh
 git clone https://github.com/dhavalsingh/HarborStats.git
@@ -23,13 +41,7 @@ cd HarborStats
 open .build/HarborStats.app
 ```
 
-Connect once in Terminal and verify the host key. To check passwordless access, substitute your own user, host and port below.
-
-```sh
-ssh -4 -oBatchMode=yes -p 22 viewer@studio.example python3 --version
-```
-
-Click **Add server**, enter the same details and click **Connect**. Leave **Address override** blank unless you need a specific IP for a known host. Add [remote launchers](#shortcuts) and [model helpers](#optional-model-helpers) in Settings (⌘,).
+</details>
 
 ## Inference Lab
 
@@ -124,4 +136,4 @@ The app calls executables you provide on the Linux host. Use **Model stats** for
 
 Settings stay in macOS preferences. The [monitor](probe.py) runs over SSH without a server install. It skips inactive GPUs and reads process names without command-line arguments. The GPU percentage belongs to the first device listed. The screenshots use synthetic data.
 
-Run `./tests/run.sh` with local Python 3. Embedded terminals use [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Its license ships in the app.
+See [how Mac releases are built and signed](.github/RELEASING.md). Run `./tests/run.sh` with local Python 3. Embedded terminals use [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm). Its license ships in the app.
