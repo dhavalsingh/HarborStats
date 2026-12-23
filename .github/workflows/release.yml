@@ -1,0 +1,113 @@
+name: Release Mac app
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      signing: ${{ steps.signing.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check version and run tests
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          swift --version
+          ./tests/run.sh
+
+      - name: Prepare signing
+        id: signing
+        env:
+          ADHOC_OPT_IN: ${{ vars.ALLOW_ADHOC }}
+          P12: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$P12$P12_PASSWORD$APPLE_ID$APPLE_TEAM_ID$APPLE_APP_PASSWORD" ]]; then
+            [[ "$ADHOC_OPT_IN" == 1 ]] || { echo "Missing Apple signing credentials" >&2; exit 1; }
+            echo "ALLOW_ADHOC=1" >> "$GITHUB_ENV"
+            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          : "${P12:?Missing DEVELOPER_ID_P12_BASE64}" "${P12_PASSWORD:?}" "${APPLE_ID:?}" "${APPLE_TEAM_ID:?}" "${APPLE_APP_PASSWORD:?}"
+
+          umask 077
+          cert="$RUNNER_TEMP/harbor.p12"
+          chain="$RUNNER_TEMP/harbor.keychain-db"
+          password=$(openssl rand -hex 32)
+          printf '%s' "$P12" | base64 -D > "$cert"
+          security create-keychain -p "$password" "$chain"
+          security set-keychain-settings -lut 3600 "$chain"
+          security unlock-keychain -p "$password" "$chain"
+          security import "$cert" -k "$chain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$cert"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$chain" >/dev/null
+          security list-keychains -d user -s "$chain"
+          security default-keychain -d user -s "$chain"
+          identity=$(security find-identity -v -p codesigning "$chain" | awk '/"Developer ID Application:/ {print $2}')
+          [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]]
+          xcrun notarytool store-credentials HarborStats --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "NOTARY_PROFILE=HarborStats" >> "$GITHUB_ENV"
+          echo "mode=notarized" >> "$GITHUB_OUTPUT"
+
+      - name: Package universal disk image
+        run: |
+          ./release.sh
+          mkdir assets
+          cp .build/HarborStats.dmg .build/HarborStats.dmg.sha256 assets/
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/harbor.p12"
+          chain="$RUNNER_TEMP/harbor.keychain-db"
+          if [[ -f "$chain" ]]; then security delete-keychain "$chain"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-release
+          path: assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-release
+      - name: Verify checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING: ${{ needs.build.outputs.signing }}
+        run: |
+          sha256sum --check HarborStats.dmg.sha256
+          case "$SIGNING" in
+            notarized) status="Signed with Apple Developer ID and notarized by Apple." ;;
+            adhoc) status="Ad hoc signature only. Apple has not notarized this build. macOS may block it on first open." ;;
+            *) exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" HarborStats.dmg HarborStats.dmg.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "HarborStats $GITHUB_REF_NAME" \
+            --notes "For macOS 14 and later on Apple silicon and Intel. Open HarborStats.dmg and drag HarborStats into Applications.
+
+          $status"

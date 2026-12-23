@@ -9,7 +9,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "HarborStats", dependencies: ["SwiftTerm"], path: ".",
-                          exclude: ["App.icns", "Info.plist", "README.md", "build.sh", "preview.png", "models.png", "storage.py", "probe.py", "lab_probe.py", "gguf.py", "lab.png", "tests"],
+                          exclude: ["App.icns", "Info.plist", "README.md", "build.sh", "release.sh", "preview.png", "models.png", "storage.py", "probe.py", "lab_probe.py", "gguf.py", "lab.png", "tests"],
                           sources: ["Dashboard.swift", "Monitor.swift", "Sessions.swift", "Models.swift", "LabData.swift", "Storage.swift", "Lab.swift", "LabExplore.swift"])
     ]
 )
